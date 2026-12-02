@@ -14,6 +14,8 @@ namespace Zandatsu
     public class ZandatsuScript : ThunderScript
     {
         private const string Cat = "Zandatsu";
+        private static readonly System.Reflection.FieldInfo SplitRenderers = typeof(Creature.RendererData).GetField("splitRenderers");
+        private static readonly System.Reflection.FieldInfo LegacySplitRenderer = typeof(Creature.RendererData).GetField("splitRenderer");
 
         [ModOption("Enabled", "Free-angle slicing on/off", order = 0, category = Cat)]
         public static bool Enabled = true;
@@ -105,6 +107,9 @@ namespace Zandatsu
 
         [ModOption("Tear Limbs", "Use the game's joint break for Rip and Tear and two-handed grabs, with detachable Zandatsu limbs and Hybrid Cuts", order = 26, category = Cat)]
         public static bool TearLimbs = true;
+
+        [ModOption("Cheese Pull", "Stretching tissue strands between the body and a torn limb", order = 27, category = Cat)]
+        public static bool CheesePull = true;
 
         public static ModOptionFloat[] SpeedValues() => ModOptionFloat.CreateArray(1f, 40f, 0.5f);   // index 12 = 7 m/s default; damage curves top out at 20, fast wrist flicks reach 30+
         public static ModOptionFloat[] SeparationValues() => ModOptionFloat.CreateArray(0f, 5f, 0.5f);
@@ -463,7 +468,7 @@ namespace Zandatsu
                 if (rd != null && rd.renderer && rd.renderer.enabled) { family.sourceProbeUsage = rd.renderer.lightProbeUsage; break; }
             fill = family.OwnFill(fill);
             OwnMaterials(snap, fill, family, metalSrc);
-            Material steel = NewSteel(family, fill, cut.fire);
+            Material steel = NewSteel(family, fill, cut.fire, cut.tear);
             var metal = new HashSet<Material>(family.metal);
             FireMaterials(cut.fire, fill, family, out Material capFill, out Material burn);
             family.pendingCuts++;
@@ -556,10 +561,10 @@ namespace Zandatsu
         }
 
         /// <summary>A hot steel material for this cut's armour edges (none if the family has no metal armour).</summary>
-        private static Material NewSteel(PieceFamily family, Material fill, float fire)
+        private static Material NewSteel(PieceFamily family, Material fill, float fire, bool cold = false)
         {
             if (family.metal.Count == 0) return null;
-            Material steel = HotSteel.Create(fill, HotSteel.PeakFor(fire));   // white-hot only with fire on the blade
+            Material steel = HotSteel.Create(fill, cold ? 0f : HotSteel.ArmourPeakFor(fire));
             if (!steel) return null;
             family.owned.Add(steel);
             family.metal.Add(steel);   // its band is steel too when cut again
@@ -802,6 +807,7 @@ namespace Zandatsu
                                            capEffect, job.point, job.normal);
                 if (job.tear && first)
                 {
+                    if (CheesePull) TearStrands.Create(first, r.pieces[0], job.skeleton, r.creature);
                     try { first.GetComponent<TornLimb>()?.TransferGrips(); }
                     catch (Exception e) { Debug.LogWarning("[Zandatsu] transferring torn limb grips: " + e.Message); }
                 }
@@ -948,13 +954,21 @@ namespace Zandatsu
                 (smr.sharedMesh.vertexCount < 16 ||
                  (own.Count > 0 && !own.Contains(smr) && !smr.GetComponentInParent<ManikinPart>()));
 
-            // The game's own dismemberment moves the cut-off share of each mesh into a split renderer (RendererData
-            // .splitRenderer, under the part's slicedMeshRoot, skinned to "_Split" bones that Skeleton maps to that part).
-            // It is not a Manikin renderer, but it is the body: baked at the LOD of its source.
+            // Vanilla severed meshes inherit the original renderer's LOD. In 1.4 more than
+            // one limb may have a split renderer from the same source mesh.
             var splitSource = new Dictionary<SkinnedMeshRenderer, SkinnedMeshRenderer>();
             if (creature.renderers != null)
                 foreach (Creature.RendererData rd in creature.renderers)
-                    if (rd != null && rd.renderer && rd.splitRenderer) splitSource[rd.splitRenderer] = rd.renderer;
+                {
+                    if (rd == null || !rd.renderer) continue;
+                    if (SplitRenderers?.GetValue(rd) is List<SkinnedMeshRenderer> splits && splits.Count > 0)
+                    {
+                        foreach (var split in splits)
+                            if (split) splitSource[split] = rd.renderer;
+                    }
+                    else if (LegacySplitRenderer?.GetValue(rd) is SkinnedMeshRenderer split && split)
+                        splitSource[split] = rd.renderer;
+                }
 
             var all = new List<SkinnedMeshRenderer>();
             var skipped = new List<bool>();

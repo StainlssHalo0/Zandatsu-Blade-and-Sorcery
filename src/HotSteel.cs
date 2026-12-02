@@ -11,8 +11,9 @@ namespace Zandatsu
     /// </summary>
     public static class HotSteel
     {
-        public const float CoolSeconds = 12f;
-        public const float PlainBladeHeat = 0.5f;   // on the heat scale below: dull red, no bloom (fire: up to 1, white-hot)
+        public const float CoolSeconds = 3f;
+        public const float PlainBladeHeat = 0.14f;   // faint red, cold after 0.42 s (fire: up to 1, white-hot)
+        private const float PlainArmourHeat = 0.35f; // red at impact, cold after 1.05 s
         private const string TextureFile = "HotSteel.png";
         private const string Name = "Zandatsu_HotSteel";
 
@@ -39,6 +40,9 @@ namespace Zandatsu
         /// </summary>
         public static float PeakFor(float fire) =>
             fire <= 0f && !ZandatsuScript.PlainBladeHeatsSteel ? 0f : PlainBladeHeat + (1f - PlainBladeHeat) * Mathf.Clamp01(fire);
+
+        internal static float ArmourPeakFor(float fire) =>
+            fire > 0f ? PeakFor(fire) : ZandatsuScript.PlainBladeHeatsSteel ? PlainArmourHeat : 0f;
 
         public static bool IsHotSteel(Material m) => m && m.name == Name;
 

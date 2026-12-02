@@ -174,7 +174,7 @@ namespace ZandatsuLab
                 ["PlainBladeHeatsSteel"] = true, ["HybridCuts"] = true, ["LimbCutsNotFatal"] = true, ["BleedOutTime"] = 20f,
                 ["VanillaDismemberment"] = false, ["SlowMotionOnCut"] = false, ["CutSound"] = true, ["SeparationSpeed"] = 1f,
                 ["MaxPieces"] = 60, ["PieceLifetime"] = 120f, ["GrabPieces"] = true, ["PieceStiffness"] = 1f, ["DebugKey"] = false,
-                ["TearLimbs"] = true
+                ["TearLimbs"] = true, ["CheesePull"] = true
             };
             defaults = new Dictionary<FieldInfo, object>();
             foreach (var kv in declared)
@@ -331,6 +331,93 @@ namespace ZandatsuLab
         }
 
         private IEnumerator S_rip_tear() => RipWithGrips(true, checkPiece: true);
+
+        private IEnumerator S_tear_cold()
+        {
+            Set("CheesePull", false);
+            yield return RipWithGrips(true, checkPiece: false);
+            Expect("cheese pull disabled", !UnityEngine.Object.FindObjectOfType(ZType("TearStrands")), "after joint tear");
+            Material[] steel = Pieces().SelectMany(p => p.GetComponentsInChildren<Renderer>())
+                .SelectMany(r => r.sharedMaterials).Where(m => m && m.name == "Zandatsu_HotSteel").Distinct().ToArray();
+            var heatOf = ZType("HotSteel").GetMethod("HeatOf");
+            Expect("torn armour edges are cold", steel.Length > 0 && steel.All(m => (float)heatOf.Invoke(null, new object[] { m }) == 0f),
+                   $"{steel.Length} steel materials");
+        }
+
+        private IEnumerator S_steel_cooling() => ArmourHeat(false);
+
+        private IEnumerator S_steel_fire() => ArmourHeat(true);
+
+        private IEnumerator ArmourHeat(bool fire)
+        {
+            Creature enemy = null;
+            yield return Enemy(x => enemy = x, MetalChest);
+            if (!enemy) yield break;
+            Item blade = null;
+            yield return SpawnItem(Sword, x => blade = x);
+            if (!blade) yield break;
+            if (fire)
+            {
+                SpellCastCharge spell = Catalog.GetData<SpellCastCharge>("Fire");
+                foreach (Imbue imbue in blade.imbues) imbue.Transfer(spell, 1000f);
+                yield return Wait(0.5f);
+            }
+            yield return Swing(blade, Target(enemy, RagdollPart.Type.Torso), enemy.transform.right, enemy.transform.forward, 10f, false);
+            blade.Despawn();
+            float deadline = Time.time + 0.8f;
+            while (Cuts(enemy) == 0 && Time.time < deadline) yield return null;
+
+            var cap = enemy.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .FirstOrDefault(r => r.name == "Zandatsu_CreatureCap" && r.sharedMaterials.Any(m => m && m.name == "Zandatsu_HotSteel"));
+            Expect("metal edge generated on the armour cut", cap, $"{Cuts(enemy)} cuts");
+            if (!cap) yield break;
+            Material steel = cap.sharedMaterials.First(m => m && m.name == "Zandatsu_HotSteel");
+            var heatOf = ZType("HotSteel").GetMethod("HeatOf");
+            float Heat() => (float)heatOf.Invoke(null, new object[] { steel });
+            float initial = Heat();
+            Expect("metal edge starts visibly hot", initial > (fire ? 0.45f : 0.15f), $"heat {initial:0.00}");
+
+            foreach (var body in enemy.GetComponentsInChildren<Rigidbody>()) body.isKinematic = true;
+            Vector3 view = (Vector3.up + enemy.transform.right * 0.4f).normalized;
+            yield return ShotNear("armour_hot", cap.bounds.center, 0.75f, view);
+            if (fire)
+            {
+                yield return Wait(1.05f);
+                Expect("fire keeps the steel hot longer", Heat() > 0.1f, $"heat {Heat():0.00}");
+            }
+            yield return Wait(fire ? 2.1f : 1.15f);
+            Expect("armour edge cools to steel grey", Heat() == 0f, $"heat {Heat():0.00}");
+            yield return ShotNear("armour_cooled", cap.bounds.center, 0.75f, view);
+        }
+
+        private IEnumerator S_cheese_pull()
+        {
+            yield return RipWithGrips(true, checkPiece: false);
+            yield return Wait(3f);
+            Expect("tissue strands cleaned up", !UnityEngine.Object.FindObjectOfType(ZType("TearStrands")), "after the tear");
+        }
+
+        private IEnumerator CheckStrandRecoil(Component strands)
+        {
+            var field = strands.GetType().GetField("snappedAt", BindingFlags.Instance | BindingFlags.NonPublic);
+            var snapped = (float[])field.GetValue(strands);
+            float until = Time.time + 2.6f;
+            while (strands && snapped.All(t => t < 0f) && Time.time < until) yield return null;
+            Expect("tissue strands snap", snapped.Any(t => t >= 0f), "during the pull");
+            yield return Wait(0.3f);
+            if (!strands) yield break; // All fibres have already retracted and the mesh has been removed.
+            var vertices = strands.GetComponent<MeshFilter>().sharedMesh.vertices;
+            bool checkedTip = false, joined = true;
+            for (int i = 0; i < snapped.Length; i++)
+            {
+                if (snapped[i] < 0f || Time.time - snapped[i] < 0.26f) continue;
+                checkedTip = true;
+                int start = i * 12 * 7;
+                joined &= Vector3.Distance(vertices[start], vertices[start + 5 * 7]) < 0.001f;
+                joined &= Vector3.Distance(vertices[start + 6 * 7], vertices[start + 11 * 7]) < 0.001f;
+            }
+            Expect("broken tissue retracts to both anchors", checkedTip && joined, "tips within 1 mm of their anchors");
+        }
 
         private IEnumerator S_hair_cap() => HairCap(false);
         private IEnumerator S_hair_band() => HairCap(true);
@@ -541,7 +628,7 @@ namespace ZandatsuLab
         private IEnumerator RipWithGrips(bool telekinesis, bool checkPiece = false)
         {
             Creature c = null;
-            yield return Enemy(x => c = x, checkPiece ? "ApparelCivilianChest" : telekinesis ? MetalChest : null);
+            yield return Enemy(x => c = x, current == "cheese_pull" ? null : checkPiece ? "ApparelCivilianChest" : telekinesis ? MetalChest : null);
             if (!c) yield break;
             var arm = c.ragdoll.GetPart(RagdollPart.Type.LeftArm);
             var torso = c.ragdoll.GetPart(RagdollPart.Type.Torso);
@@ -550,6 +637,22 @@ namespace ZandatsuLab
             Handle torsoGrip = torso.handles.FirstOrDefault(h => h && h.data != null);
             Expect("enemy handles", armGrip && torsoGrip, $"arm {armGrip}, torso {torsoGrip}");
             if (!armGrip || !torsoGrip) yield break;
+            Vector3 playerPosition = Player.local.transform.position;
+            Quaternion playerRotation = Player.local.transform.rotation;
+            if (!telekinesis)
+            {
+                // Stand within reach so the mock rig doesn't exercise snap-back instead of gripping.
+                Vector3 ahead = Vector3.ProjectOnPlane(c.transform.forward, Vector3.up).normalized;
+                Player.local.Teleport(c.transform.position + ahead * 0.55f, Quaternion.LookRotation(-ahead));
+                foreach (var hand in new[] { c.handLeft, c.handRight })
+                {
+                    if (!hand || !hand.grabbedHandle || !hand.grabbedHandle.item) continue;
+                    var item = hand.grabbedHandle.item;
+                    hand.UnGrab(false);
+                    item.Despawn();
+                }
+                yield return Wait(0.25f);
+            }
             c.ragdoll.SetState(Ragdoll.State.Destabilized);
             yield return Wait(0.4f);
             Creature player = Player.local.creature;
@@ -562,6 +665,17 @@ namespace ZandatsuLab
             bool leftPressed = left.playerHand.controlHand.gripPressed, rightPressed = right.playerHand.controlHand.gripPressed;
             bool torsoKinematic = torso.physicBody.isKinematic;
             PlayerHand.StuckBehaviour stuckBehaviour = PlayerHand.stuckBehaviour;
+            // In MockHMD a connected gamepad polls its physical grip buttons every frame.
+            // Suspend that input only while the bench supplies its own hand grips.
+            var mockGamepad = !telekinesis && PlayerControl.loader == PlayerControl.Loader.MockHmd ? PlayerControl.input as InputGamepad : null;
+            bool gamepadEnabled = mockGamepad != null && mockGamepad.enabled;
+            string death = "";
+            void RecordDeath(Creature who, Player killer, CollisionInstance hit, EventTime time)
+            {
+                if (who == c && time == EventTime.OnStart && hit != null)
+                    death = $", {hit.damageStruct.damageType} damage {hit.damageStruct.damage:0.0}, source {hit.sourceCollider}, target {hit.targetCollider}";
+            }
+            EventManager.onCreatureKill += RecordDeath;
             try
             {
                 if (telekinesis)
@@ -581,6 +695,7 @@ namespace ZandatsuLab
                 {
                     // The mock headset watches the stage from a distance. Keep that distance from auto-dropping the grips.
                     PlayerHand.stuckBehaviour = PlayerHand.StuckBehaviour.Hold;
+                    if (mockGamepad != null) mockGamepad.enabled = false;
                     if (addedSkill) player.TryAddSkill(bruteForce);
                     left.playerHand.controlHand.gripPressed = true;
                     right.playerHand.controlHand.gripPressed = true;
@@ -593,6 +708,10 @@ namespace ZandatsuLab
                     Expect("two native hand grips", left.grabbedHandle == torsoGrip && right.grabbedHandle == armGrip, "torso and arm");
                 }
                 yield return null;
+                Expect("grips remain held after physics update",
+                    telekinesis ? leftTk.catchedHandle == torsoGrip && rightTk.catchedHandle == armGrip
+                                : left.grabbedHandle == torsoGrip && right.grabbedHandle == armGrip,
+                    telekinesis ? $"{leftTk.catchedHandle} and {rightTk.catchedHandle}" : $"{left.grabbedHandle} and {right.grabbedHandle}");
                 float force = arm.characterJoint ? arm.characterJoint.breakForce : float.PositiveInfinity;
                 Expect("joint armed with vanilla dismemberment disabled", !Damager.dismembermentEnabled && !float.IsInfinity(force),
                        $"{force:0} N, vanilla flag {Damager.dismembermentEnabled}");
@@ -608,13 +727,33 @@ namespace ZandatsuLab
                     yield return null;
                 }
                 yield return PullArm(arm, torso);
+                if (current == "cheese_pull")
+                {
+                    Component strands = null;
+                    float until = Time.time + 1f;
+                    while (!strands && Time.time < until)
+                    {
+                        strands = UnityEngine.Object.FindObjectOfType(ZType("TearStrands")) as Component;
+                        yield return null;
+                    }
+                    Expect("tissue strands spawned", strands && strands.GetComponent<MeshRenderer>().sharedMaterial, "on the detached limb");
+                    if (strands)
+                    {
+                        var mesh = strands.GetComponent<MeshFilter>().sharedMesh;
+                        Expect("tissue mesh is finite", mesh.vertices.All(v => !float.IsNaN(v.x) && !float.IsNaN(v.y) && !float.IsNaN(v.z)), $"{mesh.vertexCount} vertices");
+                        StartCoroutine(CheckStrandRecoil(strands));
+                        yield return ShotNear("tissue_stretch", strands.GetComponent<MeshRenderer>().bounds.center, 0.65f,
+                                             (-c.transform.right + Vector3.up * 0.3f).normalized);
+                    }
+                }
                 yield return Wait(0.6f);
                 Handle held = telekinesis ? rightTk.catchedHandle : right.grabbedHandle;
                 Expect("grip transferred to detached limb", held && held.GetComponentInParent(ZType("TornLimb")), $"held {held}");
-                Expect("enemy still alive", c && !c.isKilled && Cuts(c) == 1, $"cuts {Cuts(c)}, health {(c ? c.currentHealth : 0):0.0}");
+                Expect("enemy still alive", c && !c.isKilled && Cuts(c) == 1, $"cuts {Cuts(c)}, health {(c ? c.currentHealth : 0):0.0}{death}");
             }
             finally
             {
+                EventManager.onCreatureKill -= RecordDeath;
                 if (telekinesis)
                 {
                     if (!rightTk.TryRelease()) rightTk.TryRelease();
@@ -628,6 +767,8 @@ namespace ZandatsuLab
                     if (left.grabbedHandle) left.UnGrab(false);
                     if (torso && torso.physicBody != null) torso.physicBody.isKinematic = torsoKinematic;
                     if (addedSkill) player.TryRemoveSkill(bruteForce);
+                    Player.local.Teleport(playerPosition, playerRotation);
+                    if (mockGamepad != null) mockGamepad.enabled = gamepadEnabled;
                     PlayerHand.stuckBehaviour = stuckBehaviour;
                     left.playerHand.controlHand.gripPressed = leftPressed;
                     right.playerHand.controlHand.gripPressed = rightPressed;
@@ -822,6 +963,73 @@ namespace ZandatsuLab
         private IEnumerator S_prop_apple() => Prop("FoodApple", "Fruit");   // compressed: read through the capture shader
         private IEnumerator S_prop_stool() => Prop("Stool2", "Wood");
         private IEnumerator S_prop_rock() => Prop("Rock_Boulder_01", "Stone");
+        private IEnumerator S_madlu_pottery() => Prop("Pottery_01_Madlu", "Ceramic");
+
+        private IEnumerator S_concave_cap()
+        {
+            // A U-shaped solid has a 700 cm2 section. Its convex hull is 900 cm2 and covers the notch.
+            Type meshType = ZType("MeshData");
+            object source = Activator.CreateInstance(meshType, 32, false);
+            var addVertex = meshType.GetMethod("AddVertex", new[] { typeof(Vector3), typeof(Vector3), typeof(Vector4), typeof(Vector2), typeof(BoneWeight) });
+            var outline = new[] { new Vector2(0, 0), new Vector2(3, 0), new Vector2(3, 3), new Vector2(2, 3),
+                                  new Vector2(2, 1), new Vector2(1, 1), new Vector2(1, 3), new Vector2(0, 3) };
+            foreach (float y in new[] { -0.1f, 0.1f })
+                foreach (Vector2 p in outline)
+                    addVertex.Invoke(source, new object[] { new Vector3(p.x * 0.1f, y, p.y * 0.1f), Vector3.up,
+                        new Vector4(1, 0, 0, 1), Vector2.zero, new BoneWeight { weight0 = 1f } });
+            var triangles = new List<int>();
+            for (int i = 0; i < outline.Length; i++)
+            {
+                int j = (i + 1) % outline.Length;
+                triangles.AddRange(new[] { i, j + 8, j, i, i + 8, j + 8 });
+            }
+            int[] top = { 0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4, 0, 5, 6, 0, 6, 7 };
+            for (int i = 0; i < top.Length; i += 3)
+                triangles.AddRange(new[] { top[i], top[i + 1], top[i + 2], top[i] + 8, top[i + 2] + 8, top[i + 1] + 8 });
+            meshType.GetMethod("AddTriangles").Invoke(source, new object[] { null, null, triangles, -1 });
+            var cap = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            var slice = ZType("MeshSlicer").GetMethod("Slice");
+            var rented = new List<object>();
+            try
+            {
+                object[] Cut(object mesh, float y)
+                {
+                    var args = slice.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+                    args[0] = mesh; args[1] = Vector3.up * y; args[2] = Vector3.up; args[3] = cap;
+                    args[Array.FindIndex(slice.GetParameters(), p => p.Name == "holes")] = true;
+                    Expect("concave solid cut", (bool)slice.Invoke(null, args), $"plane y={y}");
+                    rented.Add(args[4]); rented.Add(args[5]);
+                    return new[] { args[4], args[5] };
+                }
+                void Check(object mesh, float y)
+                {
+                    var vertices = (List<Vector3>)meshType.GetField("v").GetValue(mesh);
+                    var materials = (List<Material>)meshType.GetField("mats").GetValue(mesh);
+                    var subs = (List<List<int>>)meshType.GetField("subs").GetValue(mesh);
+                    float area = 0f;
+                    for (int s = 0; s < subs.Count; s++)
+                    {
+                        if (materials[s] != cap) continue;
+                        for (int i = 0; i < subs[s].Count; i += 3)
+                        {
+                            Vector3 a = vertices[subs[s][i]], b = vertices[subs[s][i + 1]], c = vertices[subs[s][i + 2]];
+                            if (Mathf.Abs(a.y - y) > 0.005f) continue;
+                            area += Vector3.Cross(b - a, c - a).magnitude * 0.5f;
+                        }
+                    }
+                    Expect("cap preserves the notch and closes the section", Mathf.Abs(area - 0.07f) < 0.00001f, $"area {area:0.00000} m2, expected 0.07000");
+                }
+                object[] halves = Cut(source, 0f);
+                foreach (object half in halves) Check(half, 0f);
+                foreach (object half in Cut(halves[0], 0.05f)) Check(half, 0.05f);
+            }
+            finally
+            {
+                foreach (object mesh in rented) if (mesh != null) meshType.GetMethod("Return").Invoke(null, new[] { mesh });
+                Destroy(cap);
+            }
+            yield break;
+        }
         private IEnumerator S_prop_skull() => Prop("SkeletonSkull", "Bone");
         private IEnumerator S_prop_cushion() => Prop("Stool_KharTib_Cushion", "Fabric");
         private IEnumerator S_prop_mug() => Prop("Mug1", "Metal");

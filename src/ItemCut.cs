@@ -305,10 +305,10 @@ namespace Zandatsu
             foreach (Renderer r in renderers)
                 if (r) foreach (Material m in r.sharedMaterials) if (m) count[m] = (count.TryGetValue(m, out int n) ? n : 0) + 1;
             bool any = false;
-            foreach (Material m in count.Keys) if (m.shader && m.shader.name.StartsWith("ThunderRoad/LitMoss")) { any = true; break; }
+            foreach (Material m in count.Keys) if (CapTextures.IsGameLitMaterial(m)) { any = true; break; }
             if (any)
                 foreach (Material m in new List<Material>(count.Keys))
-                    if (!m.shader || !m.shader.name.StartsWith("ThunderRoad/LitMoss")) count.Remove(m);
+                    if (!CapTextures.IsGameLitMaterial(m)) count.Remove(m);
             Material best = null;
             int most = 0;
             foreach (KeyValuePair<Material, int> kv in count) if (kv.Value > most) { most = kv.Value; best = kv.Key; }

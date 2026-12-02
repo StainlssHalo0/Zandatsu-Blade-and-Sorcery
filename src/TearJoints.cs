@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ThunderRoad;
 using ThunderRoad.Skill;
@@ -8,6 +9,10 @@ namespace Zandatsu
     /// <summary>Arms only the joints under the player's two grips, without enabling the game's blade dismemberment.</summary>
     internal sealed class TearJoints
     {
+        // Madlu 1.4 transmits less load through telekinesis grips. Keep the two-grip
+        // and skill checks, and adjust only the native break threshold for this input.
+        private readonly float telekinesisForceScale = GameSettings.GetVersionString().StartsWith("1.4.", StringComparison.Ordinal) ? 0.30f : 1f;
+
         private struct ArmedJoint
         {
             public RagdollPart part;
@@ -38,9 +43,10 @@ namespace Zandatsu
                 var leftTk = player.mana?.casterLeft?.telekinesis;
                 var rightTk = player.mana?.casterRight?.telekinesis;
                 if (leftTk != null && rightTk != null && (leftTk.allowDismemberment || rightTk.allowDismemberment))
-                    AddPair(leftTk.catchedHandle as HandleRagdoll, rightTk.catchedHandle as HandleRagdoll,
-                            rightTk.allowDismemberment ? rightTk.dismembermentBreakForceMultiplier : leftTk.dismembermentBreakForceMultiplier,
-                            cutting);
+                {
+                    float multiplier = rightTk.allowDismemberment ? rightTk.dismembermentBreakForceMultiplier : leftTk.dismembermentBreakForceMultiplier;
+                    AddPair(leftTk.catchedHandle as HandleRagdoll, rightTk.catchedHandle as HandleRagdoll, multiplier * telekinesisForceScale, cutting);
+                }
             }
 
             for (int i = armed.Count - 1; i >= 0; i--)

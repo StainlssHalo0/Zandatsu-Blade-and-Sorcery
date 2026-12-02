@@ -11,7 +11,7 @@ namespace Zandatsu
     /// The inside of a cut object (Cut Props): our own textures per kind of material (caps\*.png in the mod folder). The
     /// object's own texture was no good for it: most props share one atlas of many objects, and the cut face showed some
     /// other object's part of it, or a see-through one. Drawn with a copy of the object's own material (the game's
-    /// LitMoss shader, lit like the object; the URP Lit shader in the game draws magenta) with our textures in it and the
+    /// LitMoss or Lit-Dynamic shader, lit like the object) with our textures in it and the
     /// atlas's metal/smoothness map replaced by a plain one. Metal keeps the hot steel cut face of weapons.
     /// </summary>
     public static class CapTextures
@@ -78,7 +78,7 @@ namespace Zandatsu
             Preload();
             k = Drawn(k);
             if (!sets.TryGetValue(k, out Set set)) return null;
-            Material template = IsLitMoss(objectMaterial) ? objectMaterial : FallbackTemplate();
+            Material template = IsGameLitMaterial(objectMaterial) ? objectMaterial : FallbackTemplate();
             if (!template) return null;
             if (materials.TryGetValue((k, template), out Material m) && m) return m;
             if (materials.Count > 64)
@@ -146,14 +146,20 @@ namespace Zandatsu
             return 0f;
         }
 
-        private static bool IsLitMoss(Material m) => m && m.shader && m.shader.name.StartsWith("ThunderRoad/LitMoss") && m.HasProperty("_BaseMap");
+        internal static bool IsGameLitMaterial(Material m)
+        {
+            if (!m || !m.shader || !m.shader.isSupported || !m.HasProperty("_BaseMap")) return false;
+            string shader = m.shader.name;
+            return shader.StartsWith("ThunderRoad/LitMoss", StringComparison.Ordinal) ||
+                   shader.StartsWith("ThunderRoad/Lit-Dynamic", StringComparison.Ordinal);
+        }
 
         /// <summary>Any loaded material of the game's shader, for an object drawn with something else.</summary>
         private static Material FallbackTemplate()
         {
             if (fallbackTemplate) return fallbackTemplate;
             foreach (Material m in Resources.FindObjectsOfTypeAll<Material>())
-                if (IsLitMoss(m) && m.IsKeywordEnabled("_NORMALMAP") && !m.IsKeywordEnabled("_ALPHATEST_ON") && !m.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"))
+                if (IsGameLitMaterial(m) && m.IsKeywordEnabled("_NORMALMAP") && !m.IsKeywordEnabled("_ALPHATEST_ON") && !m.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"))
                 {
                     fallbackTemplate = new Material(m) { name = "Zandatsu_CapTemplate" };
                     break;

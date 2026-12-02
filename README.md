@@ -4,17 +4,17 @@
 
 Zandatsu lets a fast edge swing cut enemies, weapons, shields and many props along the real plane of the blade, instead of only at the game's joints. It is inspired by Blade Mode in *Metal Gear Rising: Revengeance*.
 
-- **Current PCVR build:** 0.8.1
-- **Tested game version:** Blade & Sorcery PCVR 1.3.2
+- **Current PCVR build** · 0.9.0
+- **Tested game version** · Blade & Sorcery PCVR 1.4 Madlu
 - **License:** MIT — see [LICENSE](LICENSE).
 
 ## Features
 
 - Cut creatures at almost any angle, including through armour, and cut the corpse or loose pieces again. Only the player can trigger Zandatsu cuts.
 - Survivable limb cuts: an enemy can lose an arm or leg, keep fighting or fall, and bleed out.
-- Experimental `Tear Limbs` with `Hybrid Cuts` and vanilla dismemberment disabled. Torn limbs can be held by hand or telekinesis and cut again. Hand-tearing tests have given inconsistent results.
+- Experimental limb tearing with `Tear Limbs` and `Hybrid Cuts` enabled and `Vanilla Dismemberment` disabled. Torn limbs can be held by hand or telekinesis and cut again. The `Cheese Pull` option controls the stretching strands. Hand tearing can be inconsistent.
 - Cut weapons, shields, bows and the KharTib crossbow. Remaining weapons keep appropriate mass, balance and spell effects.
-- Cut furniture, barrels, pottery, logs, baskets, food and other props, with material-specific cut faces and hollow interiors.
+- Cut furniture, barrels, pottery, logs, baskets, food and other props. Cut faces use each object's material. Some vessels have a simulated hollow interior.
 - Grab, throw and re-slice weapon and prop debris.
 - Fire-imbued blades char cut surfaces and leave a smouldering rim.
 - Optional support for The Outer Rim lightsabers; blaster bolts do not slice enemies.
@@ -24,14 +24,14 @@ The current source also improves tear-cap alignment and fire effects on shortene
 
 ## Download
 
-- [Zandatsu 0.8.1 for PCVR](https://github.com/StainlssHalo0/Zandatsu-Blade-and-Sorcery/releases/download/v0.8.1/Zandatsu-0.8.1-PCVR.zip)
+- [Zandatsu 0.9.0 for PCVR](https://github.com/StainlssHalo0/Zandatsu-Blade-and-Sorcery/releases/download/v0.9.0/Zandatsu-0.9.0-PCVR.zip)
 - [ZandatsuLab Grid for PCVR](https://github.com/StainlssHalo0/Zandatsu-Blade-and-Sorcery/releases/download/v0.8.0/ZandatsuLab-Grid-PCVR.zip), the optional test map and test bench.
 
 Extract each archive directly into `BladeAndSorcery_Data/StreamingAssets/Mods`. The archives contain the `Zandatsu` and `ZandatsuLab` folders respectively. Older packages are available on [GitHub Releases](https://github.com/StainlssHalo0/Zandatsu-Blade-and-Sorcery/releases).
 
 ## Requirements for players
 
-Blade & Sorcery PCVR, U1.0+. No Harmony or BepInEx is required. Nomad is experimental.
+Blade & Sorcery PCVR. This release was tested on 1.4 Madlu. No Harmony or BepInEx is required. Nomad is experimental.
 
 For a manual installation, the final mod folder should look like this:
 
@@ -47,13 +47,15 @@ Mods\Zandatsu\caps\*.png
 
 Keep `zandatsu.shaders`: it contains both the advanced burnt-rim shader and the GPU mesh-capture shader used for compressed models. When updating, replace the whole `Mods\Zandatsu` folder.
 
+To uninstall, remove `Mods\Zandatsu`.
+
 ## Build from source
 
 ### Prerequisites
 
 - .NET SDK 8.0 or newer.
 - Internet access for the first NuGet restore of `Microsoft.NETFramework.ReferenceAssemblies` 1.0.3.
-- Your own Blade & Sorcery 1.3.2 installation, or legitimately obtained reference DLLs listed in [references/README.md](references/README.md).
+- Your own Blade & Sorcery 1.4 PCVR installation, or matching reference DLLs listed in [references/README.md](references/README.md).
 
 Game and Unity DLLs are **not included in this repository**. They are proprietary third-party files needed only as compile-time references. Do not upload them to this repository or redistribute them without permission from the relevant rights holders. They must not be included in a released mod.
 

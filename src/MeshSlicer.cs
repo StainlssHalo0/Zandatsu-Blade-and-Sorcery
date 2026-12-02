@@ -868,8 +868,9 @@ namespace Zandatsu
             double tCaps = clock.Elapsed.TotalMilliseconds;
             if (metalSegs.Count > 0) BuildRings(metalSegs, normal, steel, pos, neg);
             double tRings = clock.Elapsed.TotalMilliseconds;
-            // Not under a hollow object's cut face (a cup, a basket): the fill spans its outline and covered the hole.
-            if (!ReferenceEquals(fill, null) && segs.Count + metalSegs.Count > 0 && holesFound == 0)
+            // Object and weapon caps already follow their exact outlines, including concave edges and holes.
+            // Convex body fill is for missing skin under clothing: on a concave prop it extended past the surface.
+            if (!holes && !ReferenceEquals(fill, null) && segs.Count + metalSegs.Count > 0 && holesFound == 0)
             {
                 segs.AddRange(metalSegs);
                 BuildBodyFill(segs, normal, fill, pos, neg, volumes, fillRegions);

@@ -74,6 +74,8 @@ namespace Zandatsu
 
             if (tear)
             {
+                RoughenTear(a, point, normal);
+                RoughenTear(b, point, normal);
                 // Seam triangles can carry torso weights. The detached side must still contain only limb bodies.
                 var limbBodies = new int[bodySide.Length];
                 for (int i = 0; i < bodySide.Length; i++) limbBodies[i] = bodySide[i] < 0 ? -1 : i;
@@ -205,6 +207,33 @@ namespace Zandatsu
         // ---------- which bodies get cut ----------
 
         /// <summary>Cut only the torn body. Its descendants leave with the limb and the rest stays with the creature.</summary>
+        private static void RoughenTear(MeshData mesh, Vector3 point, Vector3 normal)
+        {
+            normal.Normalize();
+            Vector3 u = Vector3.Cross(normal, Mathf.Abs(normal.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            Vector3 v = Vector3.Cross(normal, u);
+            for (int i = 0; i < mesh.VertexCount; i++)
+            {
+                // Move the new seam and cap together. Original skin vertices keep their pose and skin weights.
+                if (mesh.o == null || (mesh.o[i].r >= 0 && mesh.o[i].b < 0)) continue;
+                Vector3 p = mesh.v[i] - point;
+                float x = Vector3.Dot(p, u), y = Vector3.Dot(p, v);
+                float a = x * 130f + y * 75f;
+                float b = x * -95f + y * 210f + 1.7f;
+                float c = x * 290f + y * -160f + 0.6f;
+                float height = 0.006f * Mathf.Sin(a) + 0.004f * Mathf.Sin(b) + 0.002f * Mathf.Sin(c);
+                Vector3 gradient = u * (0.78f * Mathf.Cos(a) - 0.38f * Mathf.Cos(b) + 0.58f * Mathf.Cos(c)) +
+                                   v * (0.45f * Mathf.Cos(a) + 0.84f * Mathf.Cos(b) - 0.32f * Mathf.Cos(c));
+                mesh.v[i] += normal * height;
+                Vector3 n = mesh.n[i];
+                mesh.n[i] = (n - gradient * Vector3.Dot(n, normal)).normalized;
+                Vector4 tangent = mesh.t[i];
+                Vector3 t = new Vector3(tangent.x, tangent.y, tangent.z);
+                t = (t + normal * Vector3.Dot(gradient, t)).normalized;
+                mesh.t[i] = new Vector4(t.x, t.y, t.z, tangent.w);
+            }
+        }
+
         private static sbyte[] TearSides(MeshData mesh, Skeleton skeleton, int hitBody, out string cutBodies, out sbyte[] bodySide)
         {
             cutBodies = skeleton.bodies[hitBody].name;
